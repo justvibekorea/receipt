@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'">
+<title>영수증 올리기</title>
+<style>
+:root{--bg:#eef1ef;--card:#fff;--ink:#1b2420;--soft:#5c6963;--line:#d5dcd8;--main:#17603f;--warn:#9a4a00;--warnbg:#fff3e2}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Apple SD Gothic Neo","Malgun Gothic",sans-serif;word-break:keep-all;-webkit-tap-highlight-color:transparent}
+main{max-width:560px;margin:auto;padding:16px 16px 40px}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--card);border-radius:10px;min-height:46px;padding:8px 14px}
+button:focus-visible,input:focus-visible,select:focus-visible,label:focus-within{outline:3px solid #7fb79b;outline-offset:1px}
+.pick{display:flex;align-items:center;justify-content:center;border-radius:14px;cursor:pointer;position:relative}
+.pick input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+.shoot{background:var(--main);color:#fff;font-size:20px;font-weight:700;height:92px}
+.album{border:1px solid var(--line);background:var(--card);height:52px;margin-top:10px}
+h1{font-size:18px;margin:0 0 14px}
+.tip{color:var(--soft);font-size:15px;margin:14px 0 0}
+.note{padding:12px 14px;border-radius:10px;background:var(--warnbg);color:var(--warn);margin-top:14px}
+.list{background:var(--card);border-radius:12px;overflow:hidden;margin-top:16px}
+.item{display:flex;gap:12px;align-items:center;border-bottom:1px solid var(--line);padding:10px 12px}
+.item:last-child{border-bottom:0}
+.item img{width:44px;height:56px;object-fit:cover;border:1px solid var(--line);border-radius:4px;flex:none}
+.item div{min-width:0;flex:1}
+.item .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item small{display:block;color:var(--soft)}
+.item .ok{color:var(--main);font-weight:700}
+.item .bad{color:var(--warn)}
+.item button{flex:none;min-height:42px;padding:4px 12px}
+.top{display:flex;align-items:center;margin-bottom:12px}
+.top h1{margin:0;flex:1}
+.view{background:#dce2df;border-radius:12px;padding:10px;text-align:center;margin-bottom:16px}
+.view img{max-width:100%;max-height:42vh;display:block;margin:auto}
+.field{display:block;margin-bottom:14px;min-width:0}
+.field span{display:block;font-size:14px;color:var(--soft);margin-bottom:4px}
+.field input,.field select{width:100%;height:50px;border:1px solid #aab5af;border-radius:10px;background:var(--card);padding:0 12px}
+#amount{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
+.save{width:100%;height:56px;font-size:18px;background:var(--main);border-color:var(--main);color:#fff;font-weight:700}
+.err{color:var(--warn);margin:0 0 12px}
+</style>
+</head>
+<body>
+<main id="home">
+  <h1 id="hello">영수증 올리기</h1>
+  <div id="pickers" hidden>
+    <label class="pick shoot">영수증 찍기<input id="cam" type="file" accept="image/*" capture="environment"></label>
+    <label class="pick album">사진첩에서 여러 장 고르기<input id="album" type="file" accept="image/*" multiple></label>
+    <p class="tip">어두운 바닥에 펴 놓고, 네 모서리가 모두 보이게 찍어 주세요.</p>
+  </div>
+  <div class="note" id="note" role="status" hidden></div>
+  <button id="again" style="margin-top:12px" hidden>다시 시도</button>
+  <div class="list" id="list" hidden></div>
+</main>
+<main id="edit" hidden>
+  <div class="top"><h1 id="title"></h1><button id="skip">취소</button></div>
+  <div class="view"><img id="photo" alt="올릴 영수증 사진"></div>
+  <form id="form" novalidate>
+    <label class="field"><span>결제 금액 (원, 부가세 포함)</span><input id="amount" inputmode="numeric" autocomplete="off" placeholder="예: 32,000"></label>
+    <div class="two">
+      <label class="field"><span>사용한 날짜</span><input id="date" type="date"></label>
+      <label class="field"><span>사용처</span><input id="store" maxlength="60" autocomplete="off"></label>
+      <label class="field"><span>분류</span><select id="category"></select></label>
+      <label class="field"><span>결제수단</span><select id="pay"></select></label>
+    </div>
+    <label class="field"><span>메모 (접대·선물은 상대방과 목적)</span><input id="memo" maxlength="200" autocomplete="off"></label>
+    <p class="err" id="err" role="alert" hidden></p>
+    <button class="save">보내기</button>
+  </form>
+</main>
+<script>
+/* 주소의 # 뒤에 직원별 키가 있다. # 뒤는 이 화면을 보관하는 서버로 전송되지 않는다. */
+const [,DEPLOY,KEY]=location.hash.match(/^#([\w-]{20,200})\.([\w-]{10,100})$/)||[];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const won=n=>Number(n).toLocaleString('ko-KR');
+const now=new Date(),today=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
+let files=[],cur=null,items=[],sending=false,lastPay='',skipped=0;
+
+/* 구글 로그인 정보를 보내지 않으므로(omit) 휴대폰에 구글 계정이 몇 개든 똑같이 동작한다. */
+async function google(body){
+  const stop=new AbortController(),t=setTimeout(()=>stop.abort(),120000);
+  try{
+    const r=await fetch(`https://script.google.com/macros/s/${DEPLOY}/exec`,{method:'POST',credentials:'omit',signal:stop.signal,body:JSON.stringify({...body,key:KEY})});
+    return await r.json();
+  }finally{clearTimeout(t)}
+}
+async function start(){
+  $('again').hidden=true;
+  if(!KEY)return note('사용할 수 없는 링크입니다. 대표님께 새 QR을 받아 주세요.');
+  note('불러오는 중입니다.');
+  let me;
+  try{me=await google({action:'me'})}catch{}
+  if(!me||me.error){note(me?.error&&/[가-힣]/.test(me.error)?me.error:'연결하지 못했습니다. 인터넷 연결을 확인해 주세요.');$('again').hidden=false;return}
+  $('hello').textContent=me.name+' 님의 영수증';
+  const opt=a=>'<option value="">선택</option>'+a.map(v=>`<option>${esc(v)}</option>`).join('');
+  $('category').innerHTML=opt(me.categories);$('pay').innerHTML=opt(me.pays);$('date').max=today;
+  $('pickers').hidden=false;note('');
+}
+$('again').onclick=start;
+addEventListener('hashchange',()=>location.reload());
+start();
+function note(m){$('note').textContent=m;$('note').hidden=!m}
+
+async function shrink(file){
+  const url=URL.createObjectURL(file);
+  try{
+    const im=new Image();im.src=url;await im.decode();
+    const k=Math.min(1,2400/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');
+    c.width=Math.round(im.naturalWidth*k);c.height=Math.round(im.naturalHeight*k);
+    c.getContext('2d').drawImage(im,0,0,c.width,c.height);
+    return c.toDataURL('image/jpeg',.88);
+  }finally{URL.revokeObjectURL(url)}
+}
+for(const id of ['cam','album'])$(id).onchange=e=>{files.push(...e.target.files);e.target.value='';skipped=0;draw();next()};
+
+async function next(){
+  while(files.length){
+    const f=files.shift();
+    try{
+      const image=await shrink(f);
+      cur={id:[...crypto.getRandomValues(new Uint8Array(12))].map(b=>b.toString(16).padStart(2,'0')).join(''),image};
+      $('home').hidden=true;$('edit').hidden=false;$('photo').src=image;
+      $('title').textContent=files.length?`영수증 입력 (다음 ${files.length}장)`:'영수증 입력';
+      $('form').reset();$('date').value=today;$('pay').value=lastPay;$('err').hidden=true;scrollTo(0,0);
+      return;
+    }catch{skipped++;draw()}
+  }
+  cur=null;$('edit').hidden=true;$('home').hidden=false;scrollTo(0,0);
+}
+$('skip').onclick=next;
+$('amount').oninput=e=>{const v=e.target.value.replace(/\D/g,'').slice(0,10);e.target.value=v?won(v):''};
+$('form').onsubmit=e=>{
+  e.preventDefault();
+  const bad=(m,id)=>{$('err').textContent=m;$('err').hidden=false;$(id).focus()};
+  if(!$('amount').value)return bad('결제 금액을 입력해 주세요.','amount');
+  if(!$('date').value||$('date').value>today)return bad('사용한 날짜를 확인해 주세요.','date');
+  for(const k of ['amount','date','store','category','pay','memo'])cur[k]=$(k).value.trim();
+  lastPay=cur.pay;cur.state='wait';items.unshift(cur);draw();next();pump();
+};
+
+/* 뒤에서 한 장씩 보낸다. 실패하면 사진과 입력 내용을 그대로 두고 다시 보낼 수 있다. */
+function call(it){
+  const {state,why,...up}=it;up.image=it.image.split(',')[1];
+  return google({action:'send',up});
+}
+async function pump(){
+  if(sending)return;sending=true;
+  for(let it;it=[...items].reverse().find(i=>i.state==='wait');){
+    it.state='send';draw();
+    try{const r=await call(it);if(!r||r.error)throw Error(r?r.error:'다시 시도해 주세요.');it.state='ok'}
+    catch(e){it.state='bad';it.why=/[가-힣]/.test(e.message)?e.message:'인터넷 연결을 확인해 주세요.'}
+    draw();
+  }
+  sending=false;
+}
+function draw(){
+  const say={wait:'<small>차례를 기다리는 중</small>',send:'<small>보내는 중</small>',ok:'<small class="ok">보냈습니다</small>'};
+  $('list').hidden=!items.length;
+  $('list').innerHTML=items.map((i,n)=>`<div class="item"><img src="${i.image}" alt=""><div><div class="n">${esc(i.store||'사용처 미입력')} · ${esc(i.amount)}원</div>${i.state==='bad'?`<small class="bad">보내지 못했습니다. ${esc(i.why)}</small>`:say[i.state]}</div>${i.state==='bad'?`<button data-n="${n}">다시 보내기</button>`:''}</div>`).join('');
+  const left=items.filter(i=>i.state==='wait'||i.state==='send').length,bad=items.some(i=>i.state==='bad');
+  note((skipped?`열 수 없는 사진 ${skipped}장은 건너뛰었습니다. 그 영수증은 다시 찍어 주세요. `:'')+(left?`${left}장을 보내는 중입니다. 끝날 때까지 이 화면을 닫지 마세요.`:bad?'보내지 못한 영수증이 있습니다. 이 화면을 닫으면 다시 찍어야 합니다.':''));
+}
+$('list').onclick=e=>{const n=e.target.dataset.n;if(n!==undefined){items[n].state='wait';draw();pump()}};
+addEventListener('beforeunload',e=>{if(cur||items.some(i=>i.state!=='ok'))e.preventDefault()});
+</script>
+</body>
+</html>
