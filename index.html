@@ -42,6 +42,9 @@ h1{font-size:18px;margin:0 0 14px}
 .field input,.field select{width:100%;height:50px;border:1px solid #aab5af;border-radius:10px;background:var(--card);padding:0 12px}
 #amount{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
+.shops{display:flex;flex-wrap:wrap;gap:8px}
+.shops button{min-height:42px;padding:6px 14px;border-radius:21px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.shops button[aria-pressed=true]{background:var(--main);border-color:var(--main);color:#fff}
 .save{width:100%;height:56px;font-size:18px;background:var(--main);border-color:var(--main);color:#fff;font-weight:700}
 .err{color:var(--warn);margin:0 0 12px}
 </style>
@@ -62,6 +65,7 @@ h1{font-size:18px;margin:0 0 14px}
   <div class="top"><h1 id="title"></h1><button id="skip">취소</button></div>
   <div class="view"><img id="photo" alt="올릴 영수증 사진"></div>
   <form id="form" novalidate>
+    <div class="field" id="often" hidden><span>최근 사용처 (누르면 자동으로 채워집니다)</span><div class="shops" id="shops"></div></div>
     <label class="field"><span>결제 금액 (원, 부가세 포함)</span><input id="amount" inputmode="numeric" autocomplete="off" placeholder="예: 32,000"></label>
     <div class="two">
       <label class="field"><span>사용한 날짜</span><input id="date" type="date"></label>
@@ -128,12 +132,30 @@ async function next(){
       cur={id:[...crypto.getRandomValues(new Uint8Array(12))].map(b=>b.toString(16).padStart(2,'0')).join(''),image};
       $('home').hidden=true;$('edit').hidden=false;$('photo').src=image;
       $('title').textContent=files.length?`영수증 입력 (다음 ${files.length}장)`:'영수증 입력';
-      $('form').reset();$('date').value=today;$('pay').value=lastPay;$('err').hidden=true;scrollTo(0,0);
+      $('form').reset();$('date').value=today;$('pay').value=lastPay;$('err').hidden=true;drawShops();scrollTo(0,0);
       return;
     }catch{skipped++;draw()}
   }
   cur=null;$('edit').hidden=true;$('home').hidden=false;scrollTo(0,0);
 }
+/* 최근 사용처 8곳. 이 휴대폰에만 기억한다. */
+let shops=[];
+try{shops=JSON.parse(localStorage.getItem('receipt_shops'))||[]}catch{}
+function remember({store,category,pay}){
+  if(!store)return;
+  shops=[{store,category,pay},...shops.filter(s=>s.store!==store)].slice(0,8);
+  try{localStorage.setItem('receipt_shops',JSON.stringify(shops))}catch{}
+}
+function drawShops(){
+  $('often').hidden=!shops.length;
+  $('shops').innerHTML=shops.map((s,n)=>`<button type="button" data-n="${n}" aria-pressed="${s.store===$('store').value.trim()}">${esc(s.store)}</button>`).join('');
+}
+$('shops').onclick=e=>{
+  const s=shops[e.target.dataset.n];if(!s)return;
+  for(const k of ['store','category','pay'])if(s[k]){$(k).value=s[k];if($(k).selectedIndex===-1)$(k).value=''}
+  drawShops();
+};
+$('store').oninput=drawShops;
 $('skip').onclick=next;
 $('amount').oninput=e=>{const v=e.target.value.replace(/\D/g,'').slice(0,10);e.target.value=v?won(v):''};
 $('form').onsubmit=e=>{
@@ -142,7 +164,7 @@ $('form').onsubmit=e=>{
   if(!$('amount').value)return bad('결제 금액을 입력해 주세요.','amount');
   if(!$('date').value||$('date').value>today)return bad('사용한 날짜를 확인해 주세요.','date');
   for(const k of ['amount','date','store','category','pay','memo'])cur[k]=$(k).value.trim();
-  lastPay=cur.pay;cur.state='wait';items.unshift(cur);draw();next();pump();
+  lastPay=cur.pay;remember(cur);cur.state='wait';items.unshift(cur);draw();next();pump();
 };
 
 /* 뒤에서 한 장씩 보낸다. 실패하면 사진과 입력 내용을 그대로 두고 다시 보낼 수 있다. */
